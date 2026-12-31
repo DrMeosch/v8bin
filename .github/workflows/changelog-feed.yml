@@ -1,39 +1,36 @@
 name: Changelog Feed
 
 # Appends the Changelog lines of every merged PR to the pinned "Changelog" issue.
-# pull_request_target runs in the context of the base branch with a write-capable
-# token, so this workflow never checks out or executes PR code; the PR body is
-# only read through the API and handled as data.
+# Runs on the push a merge makes, not on the PR: GitHub blocks pull_request_target
+# in public repositories, and pull_request has a read-only token for fork PRs.
+# The PR body is only read through the API and handled as data.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] never checks out PR code; PR body is read as data
-    types: [closed]
+  push:
+    branches: [main, master]
 
 permissions: {}
 
 jobs:
   append:
     name: Append to Changelog issue
-    if: github.event.pull_request.merged == true
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
       pull-requests: read
     steps:
-      - name: Checkout scripts from the base branch
+      - name: Checkout scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: .github/workflows/scripts
           persist-credentials: false
 
-      - name: Append entry
+      - name: Append entries
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-          MERGED_AT: ${{ github.event.pull_request.merged_at }}
+          PUSHED_SHAS: ${{ join(github.event.commits.*.id, ' ') }}
           SERVER_URL: ${{ github.server_url }}
         run: sh .github/workflows/scripts/post-changelog.sh
