@@ -6,7 +6,6 @@ inputs:
     description: 'Base name of the archive to create'
     default: v8_macOS
     required: false
-    type: string
 
 runs:
   using: "composite"
@@ -27,9 +26,16 @@ runs:
     - name: Setup Build Tools
       shell: bash
       run: |
-        brew install ccache
+        # ccache's own universal binary: Homebrew has no Intel packages and builds ccache
+        # and its toolchain from source. GitHub drops Intel Mac runners in 2027.
+        ccacheVersion=4.14.4
+        ccacheHome="${RUNNER_TEMP}/ccache-${ccacheVersion}-darwin"
+        curl -fsSL --retry 5 --retry-all-errors -o "${ccacheHome}.tar.gz" \
+          "https://github.com/ccache/ccache/releases/download/v${ccacheVersion}/ccache-${ccacheVersion}-darwin.tar.gz"
+        echo "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72  ${ccacheHome}.tar.gz" | shasum -a 256 -c -
+        tar -xzf "${ccacheHome}.tar.gz" -C "$RUNNER_TEMP"
 
-        echo "$(brew --prefix ccache)/libexec" >> "$GITHUB_PATH"
+        echo "$ccacheHome" >> "$GITHUB_PATH"
         echo "CCACHE_CPP2=yes" >> "$GITHUB_ENV"
         echo "CCACHE_SLOPPINESS=time_macros" >> "$GITHUB_ENV"
 
