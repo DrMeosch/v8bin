@@ -12,6 +12,7 @@ cat > "$tmp/bin/gh" <<'STUB'
 # Fake gh: state lives in $STATE (issues: "number title author", comments: "number<TAB>body line").
 case "$1 $2" in
   "api repos/r/pulls/7") cat "$STATE/body" ;;
+  "api repos/r/commits/"*) sha="${2#repos/r/commits/}"; jq --arg s "${sha%/pulls}" '.[$s] // []' "$STATE/commits" | jq -r "$4" ;;
   "issue list")
     case "$*" in *"--author github-actions[bot]"*) ;; *) exit 0 ;; esac
     awk '$2 == "Changelog" && $3 == "github-actions[bot]" { print $1 }' "$STATE/issues" | sort -n | head -1 ;;
@@ -27,9 +28,12 @@ STUB
 chmod +x "$tmp/bin/gh"
 
 printf '## Changelog\nFixed: x\n' > "$tmp/body"
+# "branch" is a commit inside PR 7, "abc" its merge commit, "direct" a push without a PR.
+pr='{"number":7,"html_url":"https://x/pull/7","merged_at":"2026-01-02T03:04:05Z","merge_commit_sha":"abc"}'
+printf '{"abc":[%s],"branch":[%s]}' "$pr" "$pr" > "$tmp/commits"
 run() {
-  RACE="${RACE:-}" STATE="$tmp" PATH="$tmp/bin:$PATH" GH_REPO=r PR_NUMBER=7 PR_URL=https://x/pull/7 \
-    MERGE_SHA=abc MERGED_AT=2026-01-02T03:04:05Z SERVER_URL=https://x sh "$script" >/dev/null
+  RACE="${RACE:-}" STATE="$tmp" PATH="$tmp/bin:$PATH" GH_REPO=r PUSHED_SHAS="${SHAS-direct branch abc}" \
+    SERVER_URL=https://x sh "$script" >/dev/null
 }
 
 failed=0
@@ -40,6 +44,12 @@ check "one issue" "$(wc -l < "$tmp/issues" | tr -d ' ')" 1
 check "one pin" "$(wc -l < "$tmp/pins" | tr -d ' ')" 1
 check "one entry after re-run" "$(jq '[.[] | select(.body | contains("Fixed: x"))] | length' "$tmp/comments")" 1
 check "marker present" "$(jq '[.[] | select(.body | startswith("<!-- changelog-feed pr=7 -->"))] | length' "$tmp/comments")" 1
+
+check "entry links the merge commit" "$(jq -r '.[].body' "$tmp/comments" | grep -cF '**2026-01-02** - https://x/pull/7 - [merge commit](https://x/r/commit/abc)')" 1
+
+: > "$tmp/issues"; echo '[]' > "$tmp/comments"
+SHAS="direct branch" run
+check "no merge commit posts nothing" "$(wc -l < "$tmp/issues" | tr -d ' ')" 0
 
 printf '## Changelog\nNone.\n' > "$tmp/body"
 : > "$tmp/issues"; echo '[]' > "$tmp/comments"
