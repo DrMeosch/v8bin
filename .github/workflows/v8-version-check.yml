@@ -13,7 +13,8 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.PAT }}
+          # A deploy key does not expire, and unlike GITHUB_TOKEN its pushes start the build test and release.
+          ssh-key: ${{ secrets.VERSION_PUSH_KEY }}
 
       - name: Get Latest Stable Version
         shell: bash
